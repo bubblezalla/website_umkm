@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'jeyyieweylin@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation Blueprints
+    function isValidCampaign(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'umkmName', 'description', 'schemeLabel',
+          'targetAmount', 'collectedAmount', 'supporterCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'umkmName', 'description', 'schemeLabel',
+          'targetAmount', 'collectedAmount', 'supporterCount', 'updatedAt'
+        ])
+        && data.id is string && data.id in ['kopi_dusun', 'batik_sejahtera'] && data.id.size() <= 64
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.umkmName is string && data.umkmName.size() >= 2 && data.umkmName.size() <= 100
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 500
+        && data.schemeLabel is string && data.schemeLabel.size() >= 3 && data.schemeLabel.size() <= 140
+        && data.targetAmount is number && data.targetAmount >= 100000 && data.targetAmount <= 1000000000
+        && data.collectedAmount is number && data.collectedAmount >= 0 && data.collectedAmount <= 2000000000
+        && data.supporterCount is number && data.supporterCount >= 0 && data.supporterCount <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupport(data) {
+      return data.keys().hasAll([
+          'uid', 'donorDisplayName', 'campaignId', 'equipmentName',
+          'scheme', 'method', 'amount', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'donorDisplayName', 'campaignId', 'equipmentName',
+          'scheme', 'method', 'amount', 'status', 'createdAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.donorDisplayName is string && data.donorDisplayName.size() >= 1 && data.donorDisplayName.size() <= 80
+        && data.campaignId is string && data.campaignId in ['kopi_dusun', 'batik_sejahtera', 'umum']
+        && data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140
+        && data.scheme is string && data.scheme in ['donasi', 'investasi']
+        && data.method is string && data.method in ['katalog', 'qris']
+        && data.amount is number && data.amount >= 10000 && data.amount <= 500000000
+        && data.status is string && data.status in ['recorded', 'verified']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+          'uid', 'ownerName', 'businessName', 'equipmentSpec',
+          'fundingScheme', 'estimatedCost', 'whatsapp', 'reason', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'ownerName', 'businessName', 'equipmentSpec',
+          'fundingScheme', 'estimatedCost', 'whatsapp', 'reason', 'status', 'createdAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100
+        && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120
+        && data.equipmentSpec is string && data.equipmentSpec.size() >= 2 && data.equipmentSpec.size() <= 200
+        && data.fundingScheme is string && data.fundingScheme in ['donasi', 'investasi', 'keduanya']
+        && data.estimatedCost is number && data.estimatedCost >= 100000 && data.estimatedCost <= 1000000000
+        && data.whatsapp is string && data.whatsapp.size() >= 8 && data.whatsapp.size() <= 24 && data.whatsapp.matches('^[0-9+\\-\\s]{8,20}$')
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 1000
+        && data.status is string && data.status in ['pending', 'verified', 'funded']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMembership(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.role is string && data.role in ['umkm', 'donatur']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admins lookup collection (read-only self check)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && adminId == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Public Fundraising Campaigns (Zero PII)
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId);
+      allow list: if true;
+      allow create: if isVerified()
+        && isValidId(campaignId)
+        && campaignId in ['kopi_dusun', 'batik_sejahtera']
+        && isValidCampaign(incoming())
+        && incoming().id == campaignId
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(campaignId)
+        && isValidCampaign(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['collectedAmount', 'supporterCount', 'updatedAt'])
+            && incoming().collectedAmount > existing().collectedAmount
+            && incoming().collectedAmount <= existing().collectedAmount + 500000000
+            && incoming().supporterCount == existing().supporterCount + 1
+          )
+        );
+      allow delete: if isAdmin() && isValidId(campaignId);
+    }
+
+    // Support Pledges & QRIS Confirmations (Owner & Admin scoped)
+    match /supports/{supportId} {
+      allow get: if isSignedIn() && isValidId(supportId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(supportId)
+        && isValidSupport(incoming())
+        && incoming().status == 'recorded'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(supportId)
+        && isValidSupport(incoming())
+        && isAdmin()
+        && existing().status != 'verified'
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(supportId);
+    }
+
+    // Equipment Aid Applications (Owner-isolated PII)
+    match /applications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(applicationId)
+        && isValidApplication(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(applicationId)
+        && isValidApplication(incoming())
+        && (
+          isAdmin() ||
+          (
+            existing().uid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().uid == existing().uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName', 'businessName', 'equipmentSpec',
+              'fundingScheme', 'estimatedCost', 'whatsapp', 'reason'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(applicationId);
+    }
+
+    // Community Memberships (Owner-isolated email PII)
+    match /memberships/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidMembership(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidMembership(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'role', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

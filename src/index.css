@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+:root {
+  --primary-orange: #E3822B;
+  --secondary-yellow: #F4C553;
+  --light-yellow: #FFF199;
+  --accent-blue: #A2DAEE;
+  --bg-main: #FAFAFC;
+  --text-dark: #2D3748;
+  --text-muted: #718096;
+  --white: #FFFFFF;
+  --border-color: #E2E8F0;
+  --footer-dark: #1A202C;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--bg-main);
+  color: var(--text-dark);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display {
+  font-family: 'Outfit', sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inverted corner cutouts matching the editorial reference frame */
+.hero-notch-wrap {
+  position: relative;
+}
+
+.hero-notch-box {
+  position: relative;
+  background-color: var(--bg-main);
+  z-index: 10;
+}
+
+@media (min-width: 1024px) {
+  .hero-notch-box::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: -28px;
+    width: 28px;
+    height: 28px;
+    background: radial-gradient(circle at 100% 100%, transparent 28px, var(--bg-main) 28.5px);
+    pointer-events: none;
+  }
+
+  .hero-notch-box::before {
+    content: "";
+    position: absolute;
+    bottom: -28px;
+    left: 0;
+    width: 28px;
+    height: 28px;
+    background: radial-gradient(circle at 100% 100%, transparent 28px, var(--bg-main) 28.5px);
+    pointer-events: none;
+  }
+}
+
+/* Marquee animation honoring prefers-reduced-motion */
+@keyframes kawanMarquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: kawanMarquee 32s linear infinite;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .marquee-track {
+    animation: none;
+  }
+}

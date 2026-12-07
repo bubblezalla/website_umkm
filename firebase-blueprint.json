@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Public equipment crowdfunding campaign for a local Indonesian UMKM.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["kopi_dusun", "batik_sejahtera"],
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "umkmName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "schemeLabel": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "targetAmount": {
+          "type": "number"
+        },
+        "collectedAmount": {
+          "type": "number"
+        },
+        "supporterCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "umkmName",
+        "description",
+        "schemeLabel",
+        "targetAmount",
+        "collectedAmount",
+        "supporterCount",
+        "updatedAt"
+      ]
+    },
+    "Support": {
+      "title": "Support",
+      "description": "Donation or revenue-sharing investment pledge recorded by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorDisplayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "campaignId": {
+          "type": "string",
+          "enum": ["kopi_dusun", "batik_sejahtera", "umum"]
+        },
+        "equipmentName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "scheme": {
+          "type": "string",
+          "enum": ["donasi", "investasi"]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["katalog", "qris"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["recorded", "verified"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "donorDisplayName",
+        "campaignId",
+        "equipmentName",
+        "scheme",
+        "method",
+        "amount",
+        "status",
+        "createdAt"
+      ]
+    },
+    "EquipmentApplication": {
+      "title": "EquipmentApplication",
+      "description": "Equipment aid request submitted by an UMKM owner (contains WhatsApp contact PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "equipmentSpec": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "fundingScheme": {
+          "type": "string",
+          "enum": ["donasi", "investasi", "keduanya"]
+        },
+        "estimatedCost": {
+          "type": "number"
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s]{8,20}$"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "funded"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "ownerName",
+        "businessName",
+        "equipmentSpec",
+        "fundingScheme",
+        "estimatedCost",
+        "whatsapp",
+        "reason",
+        "status",
+        "createdAt"
+      ]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Registered KawanUMKM community member profile (contains email PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["umkm", "donatur"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/campaigns/{campaignId}": {
+      "schema": {
+        "$ref": "#/entities/Campaign"
+      },
+      "description": "Public UMKM equipment fundraising campaigns and aggregate progress."
+    },
+    "/supports/{supportId}": {
+      "schema": {
+        "$ref": "#/entities/Support"
+      },
+      "description": "User-submitted catalog pledges and QRIS payment confirmations."
+    },
+    "/applications/{applicationId}": {
+      "schema": {
+        "$ref": "#/entities/EquipmentApplication"
+      },
+      "description": "UMKM equipment assistance applications with owner-isolated contact PII."
+    },
+    "/memberships/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityMember"
+      },
+      "description": "Community registration records keyed by authenticated user ID."
+    }
+  }
+}
