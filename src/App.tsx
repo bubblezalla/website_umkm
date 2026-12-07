@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
   ChevronDown,
@@ -7,8 +6,6 @@ import {
   ChevronRight,
   ExternalLink,
   FileText,
-  LogIn,
-  LogOut,
   Mail,
   MapPin,
   Menu,
@@ -17,7 +14,6 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
 import {
   ASSETS,
   CampaignItem,
@@ -27,14 +23,10 @@ import {
   TransparencyRecord,
 } from './data/kawanUmkmData';
 import {
-  ApplicationRecord,
   fetchPublicCampaigns,
-  fetchUserRecords,
-  MembershipRecord,
   recordSupportPledge,
   saveCommunityMembership,
   submitEquipmentApplication,
-  SupportRecord,
 } from './services/firestoreService';
 
 function formatRupiah(amount: number): string {
@@ -128,14 +120,8 @@ const NAV_LINKS = [
 ];
 
 export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   const [campaigns, setCampaigns] = useState<CampaignItem[]>(INITIAL_CAMPAIGNS);
-  const [userSupports, setUserSupports] = useState<SupportRecord[]>([]);
-  const [userApps, setUserApps] = useState<ApplicationRecord[]>([]);
-  const [userMembership, setUserMembership] = useState<MembershipRecord | null>(null);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<TransparencyRecord | null>(null);
@@ -189,64 +175,9 @@ export default function App() {
       });
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setAuthReady(true);
-
-      if (currentUser) {
-        if (!memberName && currentUser.displayName) {
-          setMemberName(currentUser.displayName);
-        }
-        if (!memberEmail && currentUser.email) {
-          setMemberEmail(currentUser.email);
-        }
-        fetchUserRecords(currentUser.uid)
-          .then(({ supports, applications, membership }) => {
-            setUserSupports(supports);
-            setUserApps(applications);
-            setUserMembership(membership);
-          })
-          .catch(() => {
-            // Structured error already logged in handleFirestoreError
-          });
-      } else {
-        setUserSupports([]);
-        setUserApps([]);
-        setUserMembership(null);
-      }
-    });
-    return unsubscribe;
-  }, []);
-
-  const ensureSignedInUser = async (): Promise<User | null> => {
-    if (auth.currentUser) return auth.currentUser;
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      return cred.user;
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message.includes('popup-closed-by-user')
-          ? 'Login dibatalkan. Silakan masuk dengan Google agar data dapat disimpan ke Firebase.'
-          : 'Gagal masuk dengan Google. Izinkan pop-up browser dan coba lagi.';
-      showToast({
-        type: 'info',
-        title: 'Autentikasi Diperlukan',
-        body: message,
-      });
-      return null;
-    }
-  };
-
-  const refreshAllData = async (uid: string) => {
-    const [latestCampaigns, records] = await Promise.all([
-      fetchPublicCampaigns(),
-      fetchUserRecords(uid),
-    ]);
+  const refreshCampaigns = async () => {
+    const latestCampaigns = await fetchPublicCampaigns();
     setCampaigns(latestCampaigns);
-    setUserSupports(records.supports);
-    setUserApps(records.applications);
-    setUserMembership(records.membership);
   };
 
   const handleCatalogSubmit = async (e: React.FormEvent, campaign: CampaignItem) => {
@@ -263,13 +194,8 @@ export default function App() {
 
     setSubmittingCatalogId(campaign.id);
     try {
-      const activeUser = await ensureSignedInUser();
-      if (!activeUser) return;
-
       const selectedScheme = catalogSchemes[campaign.id] ?? 'donasi';
       await recordSupportPledge({
-        uid: activeUser.uid,
-        donorDisplayName: activeUser.displayName || 'Kawan Donatur',
         campaignId: campaign.id,
         equipmentName: campaign.title,
         scheme: selectedScheme,
@@ -277,7 +203,7 @@ export default function App() {
         amount: parsedAmount,
       });
 
-      await refreshAllData(activeUser.uid);
+      await refreshCampaigns();
       setCatalogAmounts((prev) => ({ ...prev, [campaign.id]: '' }));
 
       const schemeLabel =
@@ -286,8 +212,8 @@ export default function App() {
           : 'Investasi Bagi Hasil (Revenue Sharing)';
       showToast({
         type: 'success',
-        title: 'Dukungan Tersimpan di Firebase',
-        body: `Terima kasih! Dukungan sebesar ${formatRupiah(parsedAmount)} untuk "${campaign.title}" (${schemeLabel}) berhasil dicatat.`,
+        title: 'Dukungan Berhasil Dicatat',
+        body: `Terima kasih! Dukungan sebesar ${formatRupiah(parsedAmount)} untuk "${campaign.title}" (${schemeLabel}) telah tersimpan.`,
       });
     } catch (err) {
       showToast({
@@ -329,12 +255,7 @@ export default function App() {
 
     setSubmittingQris(true);
     try {
-      const activeUser = await ensureSignedInUser();
-      if (!activeUser) return;
-
       await recordSupportPledge({
-        uid: activeUser.uid,
-        donorDisplayName: activeUser.displayName || 'Kawan Donatur',
         campaignId: qrisUmkm,
         equipmentName: targetMap[qrisUmkm],
         scheme: qrisScheme,
@@ -342,13 +263,13 @@ export default function App() {
         amount: parsedAmount,
       });
 
-      await refreshAllData(activeUser.uid);
+      await refreshCampaigns();
       setQrisUmkm('');
       setQrisAmount('');
       showToast({
         type: 'success',
-        title: 'Konfirmasi QRIS Tersimpan',
-        body: `Konfirmasi pembayaran sebesar ${formatRupiah(parsedAmount)} untuk ${targetMap[qrisUmkm]} telah tercatat di Firebase.`,
+        title: 'Konfirmasi QRIS Berhasil',
+        body: `Konfirmasi pembayaran sebesar ${formatRupiah(parsedAmount)} untuk ${targetMap[qrisUmkm]} telah tersimpan.`,
       });
     } catch (err) {
       showToast({
@@ -384,11 +305,7 @@ export default function App() {
 
     setSubmittingApp(true);
     try {
-      const activeUser = await ensureSignedInUser();
-      if (!activeUser) return;
-
       await submitEquipmentApplication({
-        uid: activeUser.uid,
         ownerName,
         businessName,
         equipmentSpec,
@@ -398,7 +315,6 @@ export default function App() {
         reason,
       });
 
-      await refreshAllData(activeUser.uid);
       const submittedBiz = businessName;
       const submittedOwner = ownerName;
       const submittedTool = equipmentSpec;
@@ -412,7 +328,7 @@ export default function App() {
 
       showToast({
         type: 'success',
-        title: 'Pengajuan Alat Tersimpan',
+        title: 'Pengajuan Alat Berhasil',
         body: `Terima kasih Bapak/Ibu ${submittedOwner} (${submittedBiz}). Pengajuan alat "${submittedTool}" masuk ke tahap verifikasi tim KawanUMKM.`,
       });
     } catch (err) {
@@ -439,41 +355,32 @@ export default function App() {
 
     setSubmittingMember(true);
     try {
-      const activeUser = await ensureSignedInUser();
-      if (!activeUser) return;
-
       await saveCommunityMembership({
-        uid: activeUser.uid,
         fullName: memberName,
         email: memberEmail,
         role: memberRole,
       });
 
-      await refreshAllData(activeUser.uid);
       const roleLabel = memberRole === 'umkm' ? 'Pelaku UMKM' : 'Donatur / Investor';
+      const registeredName = memberName;
+      setMemberName('');
+      setMemberEmail('');
+      setMemberRole('umkm');
+
       showToast({
         type: 'success',
-        title: 'Pendaftaran Komunitas Tersimpan',
-        body: `Selamat datang ${memberName}! Anda terdaftar sebagai ${roleLabel} di Firebase KawanUMKM.`,
+        title: 'Pendaftaran Komunitas Berhasil',
+        body: `Selamat datang ${registeredName}! Anda telah terdaftar sebagai ${roleLabel} di KawanUMKM.`,
       });
     } catch (err) {
       showToast({
         type: 'error',
         title: 'Pendaftaran Gagal',
-        body: err instanceof Error ? err.message : 'Terjadi kendala saat menyimpan profil komunitas.',
+        body: err instanceof Error ? err.message : 'Terjadi kendala saat menyimpan pendaftaran.',
       });
     } finally {
       setSubmittingMember(false);
     }
-  };
-
-  const handleSignOut = async () => {
-    await signOut(auth);
-    showToast({
-      type: 'info',
-      title: 'Keluar dari Akun',
-      body: 'Anda telah keluar dari sesi KawanUMKM.',
-    });
   };
 
   const scrollCatalog = (direction: 'left' | 'right') => {
@@ -511,7 +418,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Navigation Bar — Compact Mobile & Desktop 3-Zone Contract */}
+      {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-[#FAFAFC]/95 backdrop-blur-sm border-b border-[#E2E8F0]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <KawanBrandLogo />
@@ -532,28 +439,12 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {!authReady ? (
-              <span className="text-xs text-[#4A5568] whitespace-nowrap">Memuat...</span>
-            ) : user ? (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title={`Masuk sebagai ${user.email ?? user.displayName}. Klik untuk keluar.`}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 min-h-[40px] rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#2D3748] hover:border-[#E3822B] hover:text-[#C86914] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>{(user.displayName || 'Akun').split(' ')[0]}</span>
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void ensureSignedInUser()}
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[40px] rounded-lg bg-[#E3822B] text-white text-xs font-semibold hover:bg-[#cf7220] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Masuk Google</span>
-              </button>
-            )}
+            <a
+              href="#katalog-alat"
+              className="hidden lg:inline-flex items-center justify-center px-4 min-h-[40px] rounded-lg bg-[#E3822B] text-white text-xs font-semibold hover:bg-[#cf7220] transition-colors whitespace-nowrap shrink-0"
+            >
+              Dukung UMKM
+            </a>
 
             <button
               type="button"
@@ -593,11 +484,10 @@ export default function App() {
       </header>
 
       <main className="flex-1">
-        {/* HERO SECTION — High-Contrast Mobile Stack + Desktop Editorial Cutout Frame */}
+        {/* HERO SECTION */}
         <section id="beranda" className="pt-4 pb-10 sm:pt-7 sm:pb-14">
           <div className="max-w-[1200px] mx-auto px-4 sm:px-8">
             <div className="hero-notch-wrap">
-              {/* Headline Notch */}
               <div className="hero-notch-box lg:inline-block lg:pr-8 lg:pb-5 lg:rounded-br-[28px] mb-4 lg:mb-0">
                 <h1 className="font-display font-extrabold text-[1.75rem] sm:text-[2.5rem] lg:text-[3.25rem] leading-[1.1] tracking-tight text-[#2D3748] max-w-xl [text-wrap:balance]">
                   Bantu UMKM Lokal{' '}
@@ -605,9 +495,7 @@ export default function App() {
                 </h1>
               </div>
 
-              {/* Hero Card: Clean top-image + bottom-panel on Mobile, Full-bleed Scrim Overlay on Desktop */}
               <div className="rounded-[24px] sm:rounded-[28px] overflow-hidden bg-[#1A202C] lg:-mt-20 border border-[#E2E8F0] md:border-none md:relative md:min-h-[470px] lg:min-h-[540px] flex flex-col justify-end">
-                {/* Image Layer */}
                 <div className="relative aspect-[16/10] md:aspect-auto md:absolute md:inset-0">
                   <SafeImage
                     src={ASSETS.heroWorkshop}
@@ -615,11 +503,9 @@ export default function App() {
                     fallbackTitle="Workshop Produksi UMKM Lokal"
                     className="w-full h-full object-cover object-center"
                   />
-                  {/* Strong high-contrast dark scrim on md+ so overlaid copy is always sharp */}
                   <div className="hidden md:block absolute inset-0 bg-gradient-to-t from-[#1A202C] via-[#1A202C]/75 to-[#1A202C]/20" />
                 </div>
 
-                {/* High-Contrast Content Layer (solid dark panel on mobile, high-contrast frosted dark panel on md+) */}
                 <div className="relative z-10 p-5 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-end justify-between gap-5 bg-[#1A202C] md:bg-transparent">
                   <div className="max-w-xl md:bg-[#1A202C]/80 md:backdrop-blur-sm md:p-6 md:rounded-2xl md:border md:border-white/15">
                     <p className="text-white text-sm sm:text-base leading-relaxed mb-5">
@@ -644,7 +530,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Circular scroll-down button on tablet/desktop */}
                   <a
                     href="#tentang"
                     aria-label="Gulir ke Tentang Kami"
@@ -676,11 +561,10 @@ export default function App() {
           </div>
         </div>
 
-        {/* TENTANG KAMI — Responsive Order on Mobile, Flanking Portraits on Desktop */}
+        {/* TENTANG KAMI */}
         <section id="tentang" className="bg-white py-14 sm:py-24 border-b border-[#E2E8F0]">
           <div className="max-w-[1200px] mx-auto px-4 sm:px-8">
             <div className="grid grid-cols-2 lg:grid-cols-12 items-center gap-4 sm:gap-8">
-              {/* Center text appears FIRST on mobile for immediate readability */}
               <div className="col-span-2 lg:col-span-6 order-1 lg:order-2 text-center px-1 sm:px-6 mb-4 lg:mb-0">
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C86914] mb-2.5">
                   Tentang KawanUMKM
@@ -701,7 +585,6 @@ export default function App() {
                 </a>
               </div>
 
-              {/* Left portrait (side-by-side on mobile!) */}
               <div className="col-span-1 lg:col-span-3 order-2 lg:order-1">
                 <div className="aspect-[3/4] max-w-[280px] mx-auto overflow-hidden rounded-tl-[16px] rounded-tr-[40px] sm:rounded-tr-[64px] rounded-br-[16px] rounded-bl-[16px] border border-[#E2E8F0]">
                   <SafeImage
@@ -713,7 +596,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right portrait (side-by-side on mobile!) */}
               <div className="col-span-1 lg:col-span-3 order-3">
                 <div className="aspect-[3/4] max-w-[280px] mx-auto overflow-hidden rounded-tl-[40px] sm:rounded-tl-[64px] rounded-tr-[16px] rounded-br-[16px] rounded-bl-[16px] border border-[#E2E8F0]">
                   <SafeImage
@@ -880,7 +762,6 @@ export default function App() {
                 );
               })}
 
-              {/* 3rd Verified Completion Spotlight Card */}
               <article className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col md:col-span-2 lg:col-span-1">
                 <div className="aspect-[4/3] overflow-hidden bg-[#FAFAFC]">
                   <SafeImage
@@ -1061,7 +942,6 @@ export default function App() {
               </p>
             </div>
 
-            {/* Mobile Card List (< md) */}
             <div className="md:hidden space-y-4">
               {TRANSPARENCY_RECORDS.map((row) => (
                 <div
@@ -1090,7 +970,6 @@ export default function App() {
               ))}
             </div>
 
-            {/* Desktop Table (md+) */}
             <div className="hidden md:block bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -1325,7 +1204,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* DAFTAR & BERGABUNG — Split Image + Underlined Form */}
+        {/* DAFTAR & BERGABUNG */}
         <section id="daftar" className="bg-white py-14 sm:py-24 border-t border-[#E2E8F0]">
           <div className="max-w-[1100px] mx-auto px-4 sm:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-8 lg:gap-14">
@@ -1411,135 +1290,24 @@ export default function App() {
           </div>
         </section>
 
-        {/* RIWAYAT DATA TERSIMPAN DI FIREBASE */}
-        <section className="bg-[#FAFAFC] py-12 sm:py-16 border-t border-[#E2E8F0]">
-          <div className="max-w-[1100px] mx-auto px-4 sm:px-8">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div>
-                <h2 className="font-display font-bold text-xl sm:text-2xl text-[#2D3748]">
-                  Riwayat Data Tersimpan (Firebase)
-                </h2>
-                <p className="text-sm text-[#4A5568]">
-                  Pantau catatan donasi, pengajuan alat usaha, dan profil keanggotaan Anda yang
-                  tersimpan di Cloud Firestore.
-                </p>
-              </div>
-              {!user && (
-                <button
-                  type="button"
-                  onClick={() => void ensureSignedInUser()}
-                  className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-[#E3822B] text-white text-xs font-semibold hover:bg-[#cf7220] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Masuk untuk Lihat Riwayat</span>
-                </button>
-              )}
-            </div>
-
-            {user ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
-                <div className="bg-white rounded-xl border border-[#E2E8F0] p-5">
-                  <h3 className="font-display font-bold text-base text-[#2D3748] mb-3">
-                    Dukungan & QRIS Saya ({userSupports.length})
-                  </h3>
-                  {userSupports.length === 0 ? (
-                    <p className="text-xs text-[#4A5568]">
-                      Belum ada riwayat dukungan tercatat untuk akun ini.
-                    </p>
-                  ) : (
-                    <ul className="space-y-3 text-xs">
-                      {userSupports.slice(0, 5).map((item) => (
-                        <li
-                          key={item.id}
-                          className="pb-2.5 border-b border-[#E2E8F0] last:border-none last:pb-0"
-                        >
-                          <p className="font-semibold text-[#2D3748]">{item.equipmentName}</p>
-                          <p className="text-[#4A5568] tabular-nums mt-0.5">
-                            {formatRupiah(item.amount)} ·{' '}
-                            {item.scheme === 'donasi' ? 'Donasi' : 'Investasi'} ·{' '}
-                            {item.method.toUpperCase()}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="bg-white rounded-xl border border-[#E2E8F0] p-5">
-                  <h3 className="font-display font-bold text-base text-[#2D3748] mb-3">
-                    Pengajuan Alat Saya ({userApps.length})
-                  </h3>
-                  {userApps.length === 0 ? (
-                    <p className="text-xs text-[#4A5568]">
-                      Belum ada pengajuan bantuan alat yang dikirim.
-                    </p>
-                  ) : (
-                    <ul className="space-y-3 text-xs">
-                      {userApps.slice(0, 5).map((app) => (
-                        <li
-                          key={app.id}
-                          className="pb-2.5 border-b border-[#E2E8F0] last:border-none last:pb-0"
-                        >
-                          <p className="font-semibold text-[#2D3748]">
-                            {app.businessName} — {app.equipmentSpec}
-                          </p>
-                          <p className="text-[#4A5568] tabular-nums mt-0.5">
-                            Estimasi {formatRupiah(app.estimatedCost)} · Status: {app.status}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="bg-white rounded-xl border border-[#E2E8F0] p-5">
-                  <h3 className="font-display font-bold text-base text-[#2D3748] mb-3">
-                    Profil Komunitas
-                  </h3>
-                  {userMembership ? (
-                    <div className="space-y-1.5 text-xs">
-                      <p className="font-semibold text-[#2D3748]">{userMembership.fullName}</p>
-                      <p className="text-[#4A5568]">{userMembership.email}</p>
-                      <p className="text-[#C86914] font-semibold">
-                        Peran:{' '}
-                        {userMembership.role === 'umkm' ? 'Pelaku UMKM' : 'Donatur / Investor'}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#4A5568]">
-                      Anda belum melengkapi formulir pendaftaran komunitas di atas.
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-[#E2E8F0] p-5 sm:p-6 text-sm text-[#4A5568]">
-                Masuk dengan akun Google Anda saat mengirim formulir untuk menyimpan serta meninjau
-                kembali seluruh catatan dukungan, pengajuan alat, dan keanggotaan secara permanen di
-                Firebase.
-              </div>
-            )}
-          </div>
-        </section>
-
         {/* KONTAK */}
-        <section id="kontak" className="bg-white py-12 sm:py-16 border-t border-[#E2E8F0]">
+        <section id="kontak" className="bg-[#FAFAFC] py-12 sm:py-16 border-t border-[#E2E8F0]">
           <div className="max-w-[1100px] mx-auto px-4 sm:px-8 text-center">
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#C86914] mb-6">
               Hubungi Kami
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 text-sm text-[#4A5568]">
-              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-[#FAFAFC] border border-[#E2E8F0]">
+              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-white border border-[#E2E8F0]">
                 <Mail className="w-5 h-5 text-[#C86914]" />
                 <span className="font-semibold text-[#2D3748]">Email</span>
                 <span className="break-all">43050250027@student.uinsalatiga.ac.id</span>
               </div>
-              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-[#FAFAFC] border border-[#E2E8F0]">
+              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-white border border-[#E2E8F0]">
                 <Phone className="w-5 h-5 text-[#C86914]" />
                 <span className="font-semibold text-[#2D3748]">Telepon / WhatsApp</span>
                 <span className="tabular-nums">+62 857-0072-0825</span>
               </div>
-              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-[#FAFAFC] border border-[#E2E8F0]">
+              <div className="flex flex-col items-center gap-2 p-4 rounded-xl bg-white border border-[#E2E8F0]">
                 <MapPin className="w-5 h-5 text-[#C86914]" />
                 <span className="font-semibold text-[#2D3748]">Alamat</span>
                 <span>Jalan Siranda Raya no. 12 Salatiga, Indonesia</span>

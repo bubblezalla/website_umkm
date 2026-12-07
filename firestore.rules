@@ -57,15 +57,11 @@ service cloud.firestore {
 
     function isValidSupport(data) {
       return data.keys().hasAll([
-          'uid', 'donorDisplayName', 'campaignId', 'equipmentName',
-          'scheme', 'method', 'amount', 'status', 'createdAt'
+          'campaignId', 'equipmentName', 'scheme', 'method', 'amount', 'status', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'donorDisplayName', 'campaignId', 'equipmentName',
-          'scheme', 'method', 'amount', 'status', 'createdAt'
+          'campaignId', 'equipmentName', 'scheme', 'method', 'amount', 'status', 'createdAt'
         ])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
-        && data.donorDisplayName is string && data.donorDisplayName.size() >= 1 && data.donorDisplayName.size() <= 80
         && data.campaignId is string && data.campaignId in ['kopi_dusun', 'batik_sejahtera', 'umum']
         && data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140
         && data.scheme is string && data.scheme in ['donasi', 'investasi']
@@ -77,14 +73,13 @@ service cloud.firestore {
 
     function isValidApplication(data) {
       return data.keys().hasAll([
-          'uid', 'ownerName', 'businessName', 'equipmentSpec',
+          'ownerName', 'businessName', 'equipmentSpec',
           'fundingScheme', 'estimatedCost', 'whatsapp', 'reason', 'status', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'ownerName', 'businessName', 'equipmentSpec',
+          'ownerName', 'businessName', 'equipmentSpec',
           'fundingScheme', 'estimatedCost', 'whatsapp', 'reason', 'status', 'createdAt'
         ])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
         && data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100
         && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120
         && data.equipmentSpec is string && data.equipmentSpec.size() >= 2 && data.equipmentSpec.size() <= 200
@@ -98,20 +93,18 @@ service cloud.firestore {
 
     function isValidMembership(data) {
       return data.keys().hasAll([
-          'uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'
+          'fullName', 'email', 'role', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'
+          'fullName', 'email', 'role', 'createdAt'
         ])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
         && data.role is string && data.role in ['umkm', 'donatur']
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.createdAt is timestamp;
     }
 
-    // Admins lookup collection (read-only self check)
+    // Admins lookup collection
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && adminId == request.auth.uid;
       allow list, create, update, delete: if false;
@@ -121,14 +114,12 @@ service cloud.firestore {
     match /campaigns/{campaignId} {
       allow get: if isValidId(campaignId);
       allow list: if true;
-      allow create: if isVerified()
-        && isValidId(campaignId)
+      allow create: if isValidId(campaignId)
         && campaignId in ['kopi_dusun', 'batik_sejahtera']
         && isValidCampaign(incoming())
         && incoming().id == campaignId
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(campaignId)
+      allow update: if isValidId(campaignId)
         && isValidCampaign(incoming())
         && incoming().id == existing().id
         && incoming().updatedAt == request.time
@@ -144,74 +135,47 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(campaignId);
     }
 
-    // Support Pledges & QRIS Confirmations (Owner & Admin scoped)
+    // Support Pledges & QRIS Confirmations (Write-only public intake, Admin-only reads)
     match /supports/{supportId} {
-      allow get: if isSignedIn() && isValidId(supportId) && (existing().uid == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
-      allow create: if isVerified()
-        && isValidId(supportId)
+      allow get: if isAdmin() && isValidId(supportId);
+      allow list: if isAdmin();
+      allow create: if isValidId(supportId)
         && isValidSupport(incoming())
         && incoming().status == 'recorded'
         && incoming().createdAt == request.time;
-      allow update: if isVerified()
+      allow update: if isAdmin()
         && isValidId(supportId)
         && isValidSupport(incoming())
-        && isAdmin()
         && existing().status != 'verified'
-        && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isAdmin() && isValidId(supportId);
     }
 
-    // Equipment Aid Applications (Owner-isolated PII)
+    // Equipment Aid Applications (Write-only public intake, Admin-only PII isolation)
     match /applications/{applicationId} {
-      allow get: if isSignedIn() && isValidId(applicationId) && (existing().uid == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
-      allow create: if isVerified()
-        && isValidId(applicationId)
+      allow get: if isAdmin() && isValidId(applicationId);
+      allow list: if isAdmin();
+      allow create: if isValidId(applicationId)
         && isValidApplication(incoming())
         && incoming().status == 'pending'
         && incoming().createdAt == request.time;
-      allow update: if isVerified()
+      allow update: if isAdmin()
         && isValidId(applicationId)
         && isValidApplication(incoming())
-        && (
-          isAdmin() ||
-          (
-            existing().uid == request.auth.uid
-            && existing().status == 'pending'
-            && incoming().uid == existing().uid
-            && incoming().createdAt == existing().createdAt
-            && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'ownerName', 'businessName', 'equipmentSpec',
-              'fundingScheme', 'estimatedCost', 'whatsapp', 'reason'
-            ])
-          )
-        );
+        && incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(applicationId);
     }
 
-    // Community Memberships (Owner-isolated email PII)
-    match /memberships/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+    // Community Memberships (Write-only public intake, Admin-only PII isolation)
+    match /memberships/{memberId} {
+      allow get: if isAdmin() && isValidId(memberId);
       allow list: if isAdmin();
-      allow create: if isVerified()
-        && isValidId(userId)
-        && userId == request.auth.uid
+      allow create: if isValidId(memberId)
         && isValidMembership(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(userId)
-        && userId == request.auth.uid
-        && isValidMembership(incoming())
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'role', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(userId);
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(memberId);
     }
   }
 }

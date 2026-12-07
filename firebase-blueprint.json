@@ -55,18 +55,9 @@
     },
     "Support": {
       "title": "Support",
-      "description": "Donation or revenue-sharing investment pledge recorded by an authenticated user.",
+      "description": "Donation or revenue-sharing investment pledge saved directly to Firestore.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "donorDisplayName": {
-          "type": "string",
-          "maxLength": 80
-        },
         "campaignId": {
           "type": "string",
           "enum": ["kopi_dusun", "batik_sejahtera", "umum"]
@@ -96,8 +87,6 @@
         }
       },
       "required": [
-        "uid",
-        "donorDisplayName",
         "campaignId",
         "equipmentName",
         "scheme",
@@ -112,11 +101,6 @@
       "description": "Equipment aid request submitted by an UMKM owner (contains WhatsApp contact PII).",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
         "ownerName": {
           "type": "string",
           "maxLength": 100
@@ -155,7 +139,6 @@
         }
       },
       "required": [
-        "uid",
         "ownerName",
         "businessName",
         "equipmentSpec",
@@ -169,14 +152,9 @@
     },
     "CommunityMember": {
       "title": "CommunityMember",
-      "description": "Registered KawanUMKM community member profile (contains email PII).",
+      "description": "Community registration record submitted directly (contains email PII).",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
         "fullName": {
           "type": "string",
           "maxLength": 100
@@ -192,19 +170,13 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
         }
       },
       "required": [
-        "uid",
         "fullName",
         "email",
         "role",
-        "createdAt",
-        "updatedAt"
+        "createdAt"
       ]
     }
   },
@@ -219,19 +191,19 @@
       "schema": {
         "$ref": "#/entities/Support"
       },
-      "description": "User-submitted catalog pledges and QRIS payment confirmations."
+      "description": "Catalog pledges and QRIS payment confirmations."
     },
     "/applications/{applicationId}": {
       "schema": {
         "$ref": "#/entities/EquipmentApplication"
       },
-      "description": "UMKM equipment assistance applications with owner-isolated contact PII."
+      "description": "UMKM equipment assistance applications with admin-only read isolation."
     },
-    "/memberships/{userId}": {
+    "/memberships/{memberId}": {
       "schema": {
         "$ref": "#/entities/CommunityMember"
       },
-      "description": "Community registration records keyed by authenticated user ID."
+      "description": "Community registration submissions with admin-only read isolation."
     }
   }
 }

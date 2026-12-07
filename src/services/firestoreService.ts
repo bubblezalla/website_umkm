@@ -8,50 +8,10 @@ import {
   limit,
   query,
   serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { CampaignItem, INITIAL_CAMPAIGNS } from '../data/kawanUmkmData';
-
-export interface SupportRecord {
-  id: string;
-  uid: string;
-  donorDisplayName: string;
-  campaignId: 'kopi_dusun' | 'batik_sejahtera' | 'umum';
-  equipmentName: string;
-  scheme: 'donasi' | 'investasi';
-  method: 'katalog' | 'qris';
-  amount: number;
-  status: 'recorded' | 'verified';
-  createdAt?: Timestamp;
-}
-
-export interface ApplicationRecord {
-  id: string;
-  uid: string;
-  ownerName: string;
-  businessName: string;
-  equipmentSpec: string;
-  fundingScheme: 'donasi' | 'investasi' | 'keduanya';
-  estimatedCost: number;
-  whatsapp: string;
-  reason: string;
-  status: 'pending' | 'verified' | 'funded';
-  createdAt?: Timestamp;
-}
-
-export interface MembershipRecord {
-  uid: string;
-  fullName: string;
-  email: string;
-  role: 'umkm' | 'donatur';
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
-}
 
 export const WHATSAPP_REGEX = /^[0-9+\-\s]{8,20}$/;
 
@@ -88,15 +48,12 @@ export async function fetchPublicCampaigns(): Promise<CampaignItem[]> {
 }
 
 export async function recordSupportPledge(input: {
-  uid: string;
-  donorDisplayName: string;
   campaignId: 'kopi_dusun' | 'batik_sejahtera' | 'umum';
   equipmentName: string;
   scheme: 'donasi' | 'investasi';
   method: 'katalog' | 'qris';
   amount: number;
 }): Promise<string> {
-  const safeName = (input.donorDisplayName.trim() || 'Kawan Donatur').slice(0, 80);
   const safeEquipment = input.equipmentName.trim().slice(0, 140);
   const safeAmount = Math.min(500_000_000, Math.max(10_000, Math.round(input.amount)));
 
@@ -104,8 +61,6 @@ export async function recordSupportPledge(input: {
   const batch = writeBatch(db);
 
   batch.set(supportRef, {
-    uid: input.uid,
-    donorDisplayName: safeName,
     campaignId: input.campaignId,
     equipmentName: safeEquipment,
     scheme: input.scheme,
@@ -156,7 +111,6 @@ export async function recordSupportPledge(input: {
 }
 
 export async function submitEquipmentApplication(input: {
-  uid: string;
   ownerName: string;
   businessName: string;
   equipmentSpec: string;
@@ -176,7 +130,6 @@ export async function submitEquipmentApplication(input: {
 
   try {
     const docRef = await addDoc(collection(db, path), {
-      uid: input.uid,
       ownerName: input.ownerName.trim().slice(0, 100),
       businessName: input.businessName.trim().slice(0, 120),
       equipmentSpec: input.equipmentSpec.trim().slice(0, 200),
@@ -194,98 +147,23 @@ export async function submitEquipmentApplication(input: {
 }
 
 export async function saveCommunityMembership(input: {
-  uid: string;
   fullName: string;
   email: string;
   role: 'umkm' | 'donatur';
-}): Promise<void> {
-  const path = `memberships/${input.uid}`;
-  const ref = doc(db, 'memberships', input.uid);
+}): Promise<string> {
+  const path = 'memberships';
   const safeName = input.fullName.trim().slice(0, 100);
   const safeEmail = input.email.trim().slice(0, 150);
 
-  let alreadyExists = false;
   try {
-    const snap = await getDoc(ref);
-    alreadyExists = snap.exists();
+    const docRef = await addDoc(collection(db, path), {
+      fullName: safeName,
+      email: safeEmail,
+      role: input.role,
+      createdAt: serverTimestamp(),
+    });
+    return docRef.id;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
-
-  try {
-    if (!alreadyExists) {
-      await setDoc(ref, {
-        uid: input.uid,
-        fullName: safeName,
-        email: safeEmail,
-        role: input.role,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        fullName: safeName,
-        email: safeEmail,
-        role: input.role,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export async function fetchUserRecords(uid: string): Promise<{
-  supports: SupportRecord[];
-  applications: ApplicationRecord[];
-  membership: MembershipRecord | null;
-}> {
-  let supports: SupportRecord[] = [];
-  let applications: ApplicationRecord[] = [];
-  let membership: MembershipRecord | null = null;
-
-  try {
-    const supportsQuery = query(
-      collection(db, 'supports'),
-      where('uid', '==', uid),
-      limit(20)
-    );
-    const snap = await getDocs(supportsQuery);
-    supports = snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SupportRecord, 'id'>),
-      }))
-      .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'supports');
-  }
-
-  try {
-    const appsQuery = query(
-      collection(db, 'applications'),
-      where('uid', '==', uid),
-      limit(20)
-    );
-    const snap = await getDocs(appsQuery);
-    applications = snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ApplicationRecord, 'id'>),
-      }))
-      .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'applications');
-  }
-
-  try {
-    const memSnap = await getDoc(doc(db, 'memberships', uid));
-    if (memSnap.exists()) {
-      membership = memSnap.data() as MembershipRecord;
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `memberships/${uid}`);
-  }
-
-  return { supports, applications, membership };
 }
